@@ -6,9 +6,16 @@ import {
 import {
   getInvalidDetailsError,
   getMissingDetails,
-  parseMeetingRequest,
-  updateMeetingDetails,
+  parseMeetingRequest as parseMeetingRequestAt,
+  updateMeetingDetails as updateMeetingDetailsAt,
 } from "./src/services/meetingParser.js";
+
+// Sabit vaxt: Bakıda 29.11.2026 00:30 (UTC-də hələ 28.11). Testlər serverin
+// saat qurşağından və real tarixdən asılı deyil.
+const NOW = new Date("2026-11-28T20:30:00Z");
+const parseMeetingRequest = (text) => parseMeetingRequestAt(text, NOW);
+const updateMeetingDetails = (details, answer) =>
+  updateMeetingDetailsAt(details, answer, NOW);
 
 let failures = 0;
 function check(name, actual, expected) {
@@ -47,11 +54,28 @@ const d2 = parseMeetingRequest(
 check("email.from-command", d2.email, "aysel@example.com");
 check("email.platform", d2.platform, "Zoom");
 
+// 2b. Asia/Baku: UTC ilə Bakı arasında gün fərqi olanda "sabah" Bakıya görə hesablanır
+check(
+  "baku.sabah-after-midnight",
+  parseMeetingRequestAt("sabah saat 10:00-da Aysellə görüş", new Date("2026-11-28T20:30:00Z")).date,
+  "2026-11-30"
+);
+check(
+  "baku.sabah-daytime",
+  parseMeetingRequestAt("sabah saat 10:00-da Aysellə görüş", new Date("2026-11-28T10:00:00Z")).date,
+  "2026-11-29"
+);
+check(
+  "baku.year-rollover",
+  parseMeetingRequestAt("3 yanvar saat 10:00-da Aysellə görüş", new Date("2026-12-31T21:30:00Z")).date,
+  "2027-01-03"
+);
+
 // 3. Dəqiqləşdirmə cavabları bütün sahələri doldurmalıdır
 let d3 = parseMeetingRequest("görüş yarat");
 check("empty.missing-count", getMissingDetails(d3).length, 6);
 d3 = updateMeetingDetails(d3, "sabah");
-check("update.date", d3.date, "2026-11-29");
+check("update.date", d3.date, "2026-11-30");
 d3 = updateMeetingDetails(d3, "saat 10:30-da");
 check("update.time", d3.time, "10:30");
 d3 = updateMeetingDetails(d3, "Aysel");
