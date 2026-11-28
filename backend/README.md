@@ -22,6 +22,10 @@ npm start              # production rejimi
 | POST  | `/api/meetings`            | Calendar token (body) + Firebase ID token (opsional, header) | Calendar-da yarat, Firestore-da saxla |
 | GET   | `/api/meetings`            | `Authorization: Bearer <Firebase ID token>` | İstifadəçinin görüşləri |
 
+`details` sahələri: `title`, `date`, `time`, `duration`, `participant`,
+`email`, `platform` (Google Meet / Zoom / Microsoft Teams), `location`
+(fiziki ünvan — varsa fiziki görüş sayılır, Meet linki yaradılmır).
+
 ### POST /api/meetings
 
 Sorğu:
@@ -29,15 +33,22 @@ Sorğu:
 ```json
 {
   "details": {
+    "title": "Aysel ilə görüş",
     "date": "2026-12-03",
     "time": "10:30",
-    "duration": 30,
+    "duration": 45,
     "participant": "Aysel",
-    "platform": "Google Meet"
+    "email": "aysel@example.com",
+    "platform": "Google Meet",
+    "location": null
   },
-  "calendarAccessToken": "<Google OAuth access token>"
+  "calendarAccessToken": "<Google OAuth access token>",
+  "demo": false
 }
 ```
+
+`demo: true` göndərilərsə token tələb olunmur və `demo: true`
+bayraqlı simulyasiya tədbiri qaytarılır (heç bir real sorğu getmir).
 
 Cavab (`201`):
 

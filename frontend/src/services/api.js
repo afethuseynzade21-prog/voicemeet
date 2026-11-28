@@ -41,10 +41,15 @@ export const updateMeetingRemote = (details, answer) =>
     body: { details, answer },
   });
 
-export const createMeetingRemote = (details, calendarAccessToken, idToken) =>
+export const createMeetingRemote = (
+  details,
+  calendarAccessToken,
+  idToken,
+  { demo = false } = {}
+) =>
   request("/api/meetings", {
     method: "POST",
-    body: { details, calendarAccessToken },
+    body: { details, calendarAccessToken, demo },
     idToken,
   });
 

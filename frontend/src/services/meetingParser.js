@@ -151,13 +151,27 @@ function parseDuration(text) {
 }
 
 function parseParticipant(text) {
-  const participantMatch =
-    text.match(/\b([a-zəğıöüşç]+?)\s+(?:ilə|ile)\s+görüş/) ||
-    text.match(/\b([a-zəğıöüşç]+?)(?:lə|la|le)\s+görüş/);
+  const explicit =
+    text.match(/(?:^|\s)([a-zəğıöüşç]+?)\s+(?:ilə|ile)\s+görüş/) ||
+    text.match(/(?:^|\s)([a-zəğıöüşç]+?)(?:lə|la|le)\s+görüş/);
 
-  if (!participantMatch) return null;
+  if (explicit) return capitalize(explicit[1]);
 
-  return capitalize(participantMatch[1]);
+  const withoutPlatforms = text
+    .replace(/google meet/g, " ")
+    .replace(/microsoft teams/g, " ")
+    .replace(/\b(zoom|teams|meet)\b/g, " ");
+
+  // -lə/-la şəkilçili isim cümlənin istənilən yerində ola bilər
+  // (məs: "Aysellə 45 dəqiqəlik ... görüş").
+  // Qeyd: \b Azərbaycan hərflərini tanımır, ona görə lookahead işlədilir.
+  const suffixed = withoutPlatforms.match(
+    /(?:^|\s)([a-zəğıöüşç]{2,}?)(?:lə|la|le)(?![a-zəğıöüşç])/
+  );
+
+  if (suffixed) return capitalize(suffixed[1]);
+
+  return null;
 }
 
 function parseEmail(text) {
@@ -291,34 +305,48 @@ export function updateMeetingDetails(details, answer) {
 
   const updatedDetails = { ...details };
 
-  if (!updatedDetails.date) {
-    updatedDetails.date = parseDate(normalized);
+  const foundDate = parseDate(normalized);
+  const foundTime = parseSpokenTime(normalized);
+  const foundDuration = parseDuration(normalized);
+  const foundEmail = parseEmail(normalized);
+  const foundPlatform = parsePlatform(normalized);
+
+  // Cavab başqa sahə üçün idisə (məs: "sabah"), ad/ünvan təxmin edilmir.
+  const recognizedAsOther =
+    foundDate || foundTime || foundDuration || foundEmail || foundPlatform;
+
+  if (!updatedDetails.date && foundDate) {
+    updatedDetails.date = foundDate;
   }
 
-  if (!updatedDetails.time) {
-    updatedDetails.time = parseSpokenTime(normalized);
+  if (!updatedDetails.time && foundTime) {
+    updatedDetails.time = foundTime;
   }
 
-  if (!updatedDetails.duration) {
-    updatedDetails.duration = parseDuration(normalized);
+  if (!updatedDetails.duration && foundDuration) {
+    updatedDetails.duration = foundDuration;
   }
 
-  if (!updatedDetails.email) {
-    updatedDetails.email = parseEmail(normalized);
+  if (!updatedDetails.email && foundEmail) {
+    updatedDetails.email = foundEmail;
   }
 
   if (!updatedDetails.participant) {
     updatedDetails.participant =
-      parseParticipant(normalized) || guessName(normalized);
+      parseParticipant(normalized) ||
+      (!recognizedAsOther ? guessName(normalized) : null);
   }
 
-  if (!updatedDetails.platform) {
-    updatedDetails.platform = parsePlatform(normalized);
+  if (!updatedDetails.platform && foundPlatform) {
+    updatedDetails.platform = foundPlatform;
   }
 
   if (!updatedDetails.platform && !updatedDetails.location) {
     updatedDetails.location =
-      parseLocation(normalized) || guessLocation(raw, normalized, updatedDetails);
+      parseLocation(normalized) ||
+      (!recognizedAsOther
+        ? guessLocation(raw, normalized, updatedDetails)
+        : null);
   }
 
   return updatedDetails;
@@ -330,6 +358,9 @@ function guessLocation(raw, normalized, details) {
 
   if (trimmed.length < 3 || trimmed.length > 120) return null;
   if (parseEmail(normalized)) return null;
+  if (parsePlatform(normalized)) return null;
+  if (parseDate(normalized) || parseSpokenTime(normalized)) return null;
+  if (parseDuration(normalized)) return null;
 
   const hasCue = LOCATION_CUES.some((cue) => normalized.includes(cue));
 

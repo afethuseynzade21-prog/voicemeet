@@ -8,6 +8,11 @@ import {
 } from "../services/meetingParser";
 
 import {
+  buildCalendarEventBody,
+  buildDemoEvent,
+} from "../services/calendarEvent";
+
+import {
   createMeetingRemote,
   isBackendUnreachable,
   parseMeetingRemote,
@@ -22,6 +27,7 @@ function VoiceAssistant({ accessToken }) {
   const [isCreating, setIsCreating] = useState(false);
 
   const [transcript, setTranscript] = useState("");
+  const [textCommand, setTextCommand] = useState("");
   const [error, setError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
 
@@ -32,6 +38,7 @@ function VoiceAssistant({ accessToken }) {
   const [isConfirmed, setIsConfirmed] = useState(false);
   const [isCancelled, setIsCancelled] = useState(false);
   const [createdEvent, setCreatedEvent] = useState(null);
+  const [createdMeta, setCreatedMeta] = useState(null);
 
   const recognitionRef = useRef(null);
 
@@ -102,9 +109,12 @@ function VoiceAssistant({ accessToken }) {
     }
   };
 
-  // Səsli sorğunu analiz etmək (əvvəlcə backend, əlçatmazdırsa lokal)
+  // Əmri analiz etmək: səs mətni və ya əl ilə yazılan mətn
+  // (əvvəlcə backend, əlçatmazdırsa lokal)
   const analyzeRequest = async () => {
-    if (!transcript.trim()) {
+    const command = transcript.trim() || textCommand.trim();
+
+    if (!command) {
       setError("Əvvəlcə görüş məlumatını daxil et.");
       return;
     }
@@ -112,9 +122,12 @@ function VoiceAssistant({ accessToken }) {
     setError("");
     setSuccessMessage("");
     setCreatedEvent(null);
+    setCreatedMeta(null);
+    setIsConfirmed(false);
+    setIsCancelled(false);
 
     try {
-      const { details } = await parseMeetingRemote(transcript);
+      const { details } = await parseMeetingRemote(command);
 
       setMeetingDetails(details);
       setMissingQuestions(getMissingDetails(details));
@@ -130,7 +143,7 @@ function VoiceAssistant({ accessToken }) {
     }
 
     try {
-      const details = parseMeetingRequest(transcript);
+      const details = parseMeetingRequest(command);
 
       setMeetingDetails(details);
       setMissingQuestions(getMissingDetails(details));
@@ -140,6 +153,24 @@ function VoiceAssistant({ accessToken }) {
     } catch (err) {
       setError("Görüş məlumatlarını analiz etmək mümkün olmadı.");
     }
+  };
+
+  // Təsdiq kartında əl ilə düzəliş
+  const handleFieldChange = (field, value) => {
+    if (!meetingDetails) return;
+
+    const updatedDetails = {
+      ...meetingDetails,
+      [field]: field === "duration" ? Number(value) || null : value || null,
+    };
+
+    setMeetingDetails(updatedDetails);
+    setMissingQuestions(getMissingDetails(updatedDetails));
+    setIsConfirmed(false);
+    setIsCancelled(false);
+    setCreatedEvent(null);
+    setCreatedMeta(null);
+    setError("");
   };
 
   // Əlavə məlumatları qəbul etmək (əvvəlcə backend, əlçatmazdırsa lokal)
@@ -158,6 +189,7 @@ function VoiceAssistant({ accessToken }) {
       setIsConfirmed(false);
       setIsCancelled(false);
       setCreatedEvent(null);
+      setCreatedMeta(null);
       setError("");
       setAnswer("");
       return;
@@ -180,6 +212,7 @@ function VoiceAssistant({ accessToken }) {
       setIsConfirmed(false);
       setIsCancelled(false);
       setCreatedEvent(null);
+      setCreatedMeta(null);
       setError("");
       setAnswer("");
     } catch (err) {
@@ -187,11 +220,36 @@ function VoiceAssistant({ accessToken }) {
     }
   };
 
+  // Nəticəni ekranda göstərmək
+  const showCreatedResult = (event, meta, demo) => {
+    setCreatedEvent(event);
+    setCreatedMeta({ ...meta, demo });
+    setIsConfirmed(true);
+    setIsCancelled(false);
+
+    if (demo) {
+      setSuccessMessage(
+        "DEMO simulyasiya tamamlandı: real tədbir yaradılmadı."
+      );
+    } else if (meta.stored) {
+      setSuccessMessage(
+        "Görüş Google Calendar və Firestore-da uğurla saxlanıldı!"
+      );
+    } else if (meta.storeWarning) {
+      setSuccessMessage(
+        "Görüş Google Calendar-da yaradıldı, lakin Firestore-da saxlanılmadı: " +
+          meta.storeWarning
+      );
+    } else {
+      setSuccessMessage("Görüş Google Calendar-da yaradıldı!");
+    }
+  };
+
   // Görüş yaratmaq (əvvəlcə backend, əlçatmazdırsa birbaşa rejim)
-  const confirmMeeting = async () => {
+  const confirmMeeting = async (demo = false) => {
     if (isCreating) return;
 
-    if (!accessToken) {
+    if (!demo && !accessToken) {
       setError("Əvvəlcə Google hesabını qoşmalısan.");
       return;
     }
@@ -211,31 +269,26 @@ function VoiceAssistant({ accessToken }) {
       setError("");
       setSuccessMessage("");
       setCreatedEvent(null);
+      setCreatedMeta(null);
 
       const idToken = await auth.currentUser?.getIdToken().catch(() => null);
 
       const data = await createMeetingRemote(
         meetingDetails,
         accessToken,
-        idToken
+        idToken,
+        { demo }
       );
 
-      setCreatedEvent(data.event);
-      setIsConfirmed(true);
-      setIsCancelled(false);
-
-      if (data.stored) {
-        setSuccessMessage(
-          "Görüş Google Calendar və Firestore-da uğurla saxlanıldı!"
-        );
-      } else if (data.storeWarning) {
-        setSuccessMessage(
-          "Görüş Google Calendar-da yaradıldı, lakin Firestore-da saxlanılmadı: " +
-            data.storeWarning
-        );
-      } else {
-        setSuccessMessage("Görüş Google Calendar-da yaradıldı!");
-      }
+      showCreatedResult(
+        data.event,
+        {
+          meetingId: data.meetingId,
+          stored: data.stored,
+          storeWarning: data.storeWarning,
+        },
+        demo
+      );
 
       return;
     } catch (err) {
@@ -249,11 +302,37 @@ function VoiceAssistant({ accessToken }) {
       setIsCreating(false);
     }
 
-    const { date, time, duration } = meetingDetails;
+    // Birbaşa DEMO simulyasiya (backend əlçatmazdırsa)
+    if (demo) {
+      try {
+        setIsCreating(true);
+        setError("");
+        setSuccessMessage("");
+        setCreatedEvent(null);
+        setCreatedMeta(null);
 
-    if (!date || !time || !Number.isFinite(Number(duration)) ||
-        Number(duration) <= 0) {
-      setError("Tarix, saat və müddət məlumatlarını yoxla.");
+        const event = buildDemoEvent(meetingDetails);
+
+        let meetingId = null;
+        let stored = false;
+        let storeWarning = null;
+
+        try {
+          meetingId = await saveMeeting(meetingDetails, event, { demo: true });
+          stored = true;
+        } catch (firestoreError) {
+          console.error("Firestore save error:", firestoreError);
+          storeWarning = firestoreError.message;
+        }
+
+        showCreatedResult(event, { meetingId, stored, storeWarning }, true);
+      } catch (err) {
+        console.error("Demo creation error:", err);
+        setError(err.message);
+      } finally {
+        setIsCreating(false);
+      }
+
       return;
     }
 
@@ -262,6 +341,7 @@ function VoiceAssistant({ accessToken }) {
       setError("");
       setSuccessMessage("");
       setCreatedEvent(null);
+      setCreatedMeta(null);
 
       // Tokenin Calendar icazəsini yoxlamaq
       const tokenResponse = await fetch(
@@ -296,44 +376,8 @@ function VoiceAssistant({ accessToken }) {
         );
       }
 
-      // Tarix və saatı hazırlamaq
-      const startDate = new Date(
-        `${date}T${time}:00+04:00`
-      );
-
-      if (Number.isNaN(startDate.getTime()) ||
-          startDate <= new Date()) {
-        throw new Error(
-          "Görüş tarixi və saatı düzgün deyil və ya keçmişdədir."
-        );
-      }
-
-      const endDate = new Date(
-        startDate.getTime() +
-        Number(duration) * 60 * 1000
-      );
-
-      // Google Calendar event
-      const event = {
-        summary: `${meetingDetails.participant || "İştirakçı"} ilə görüş`,
-        description: "VoiceMeet AI vasitəsilə yaradılıb.",
-        start: {
-          dateTime: startDate.toISOString(),
-          timeZone: "Asia/Baku",
-        },
-        end: {
-          dateTime: endDate.toISOString(),
-          timeZone: "Asia/Baku",
-        },
-        conferenceData: {
-          createRequest: {
-            requestId: crypto.randomUUID(),
-            conferenceSolutionKey: {
-              type: "hangoutsMeet",
-            },
-          },
-        },
-      };
+      // Google Calendar event (başlıq, attendees, məkan/Meet ilə)
+      const event = buildCalendarEventBody(meetingDetails);
 
       // Calendar API sorğusu
       const response = await fetch(
@@ -360,25 +404,20 @@ function VoiceAssistant({ accessToken }) {
       }
 
       // Calendar görüşünü dərhal ekranda göstəririk
-      setCreatedEvent(data);
-      setIsConfirmed(true);
-      setIsCancelled(false);
+      let meetingId = null;
+      let stored = false;
+      let storeWarning = null;
 
       // Firestore-da saxlamaq
       try {
-        await saveMeeting(meetingDetails, data);
-
-        setSuccessMessage(
-          "Görüş Google Calendar və Firestore-da uğurla saxlanıldı!"
-        );
+        meetingId = await saveMeeting(meetingDetails, data);
+        stored = true;
       } catch (firestoreError) {
         console.error("Firestore save error:", firestoreError);
-
-        setSuccessMessage(
-          "Görüş Google Calendar-da yaradıldı, lakin Firestore-da saxlanılmadı: " +
-          firestoreError.message
-        );
+        storeWarning = firestoreError.message;
       }
+
+      showCreatedResult(data, { meetingId, stored, storeWarning }, false);
 
     } catch (err) {
       console.error("Meeting creation error:", err);
@@ -395,6 +434,7 @@ function VoiceAssistant({ accessToken }) {
     setIsConfirmed(false);
     setIsCancelled(true);
     setCreatedEvent(null);
+    setCreatedMeta(null);
     setSuccessMessage("");
     setError("");
   };
@@ -451,7 +491,20 @@ function VoiceAssistant({ accessToken }) {
         </div>
       )}
 
-      {transcript && (
+      {/* Mikrofon yoxdursa: əmri mətnlə yazmaq */}
+      <div className="transcript-box">
+        <strong>Or type your command:</strong>
+        <input
+          type="text"
+          className="text-input"
+          value={textCommand}
+          onChange={(e) => setTextCommand(e.target.value)}
+          placeholder="Məs: 3 dekabr saat 10:30-da Aysellə 45 dəqiqəlik Google Meet görüşü yarat"
+          disabled={isCreating}
+        />
+      </div>
+
+      {(transcript || textCommand.trim()) && (
         <button
           onClick={analyzeRequest}
           className="analyze-button"
@@ -461,30 +514,103 @@ function VoiceAssistant({ accessToken }) {
         </button>
       )}
 
-      {/* Görüş məlumatları */}
+      {/* Görüş məlumatları (təsdiqdən əvvəl redaktə oluna bilər) */}
       {meetingDetails && (
         <div className="transcript-box">
           <h3>Meeting Details</h3>
-
-          <p>Date: {meetingDetails.date || "Not detected"}</p>
-          <p>Time: {meetingDetails.time || "Not detected"}</p>
-
-          <p>
-            Duration:{" "}
-            {meetingDetails.duration
-              ? `${meetingDetails.duration} minutes`
-              : "Not detected"}
+          <p className="hint">
+            Təsdiqdən əvvəl məlumatları yoxlayıb düzəldə bilərsiniz.
           </p>
 
-          <p>
-            Participant:{" "}
-            {meetingDetails.participant || "Not detected"}
-          </p>
+          <div className="details-grid">
+            <label>
+              Başlıq
+              <input
+                type="text"
+                value={meetingDetails.title || ""}
+                onChange={(e) => handleFieldChange("title", e.target.value)}
+              />
+            </label>
 
-          <p>
-            Platform:{" "}
-            {meetingDetails.platform || "Not detected"}
-          </p>
+            <label>
+              Tarix
+              <input
+                type="date"
+                value={meetingDetails.date || ""}
+                onChange={(e) => handleFieldChange("date", e.target.value)}
+              />
+            </label>
+
+            <label>
+              Saat
+              <input
+                type="time"
+                value={meetingDetails.time || ""}
+                onChange={(e) => handleFieldChange("time", e.target.value)}
+              />
+            </label>
+
+            <label>
+              Müddət (dəq)
+              <input
+                type="number"
+                min="1"
+                value={meetingDetails.duration || ""}
+                onChange={(e) =>
+                  handleFieldChange("duration", e.target.value)
+                }
+              />
+            </label>
+
+            <label>
+              İştirakçı
+              <input
+                type="text"
+                value={meetingDetails.participant || ""}
+                onChange={(e) =>
+                  handleFieldChange("participant", e.target.value)
+                }
+                placeholder="Not detected"
+              />
+            </label>
+
+            <label>
+              E-poçt (dəvət üçün)
+              <input
+                type="email"
+                value={meetingDetails.email || ""}
+                onChange={(e) => handleFieldChange("email", e.target.value)}
+                placeholder="Not detected"
+              />
+            </label>
+
+            <label>
+              Platforma
+              <select
+                value={meetingDetails.platform || ""}
+                onChange={(e) =>
+                  handleFieldChange("platform", e.target.value)
+                }
+              >
+                <option value="">Seçin...</option>
+                <option>Google Meet</option>
+                <option>Zoom</option>
+                <option>Microsoft Teams</option>
+              </select>
+            </label>
+
+            <label>
+              Fiziki ünvan
+              <input
+                type="text"
+                value={meetingDetails.location || ""}
+                onChange={(e) =>
+                  handleFieldChange("location", e.target.value)
+                }
+                placeholder="Onlayndırsa boş saxlayın"
+              />
+            </label>
+          </div>
         </div>
       )}
 
@@ -497,43 +623,108 @@ function VoiceAssistant({ accessToken }) {
             <h3>Confirm Your Meeting</h3>
 
             <p>
-              {meetingDetails.participant || "İştirakçı"} ilə{" "}
+              <strong>{meetingDetails.title}</strong>
+            </p>
+
+            <p>
               {meetingDetails.date} tarixində, saat{" "}
               {meetingDetails.time}-da,{" "}
-              {meetingDetails.duration} dəqiqəlik{" "}
-              {meetingDetails.platform || "görüş"} yaradılacaq.
+              {meetingDetails.duration} dəqiqəlik
             </p>
+
+            <p>
+              İştirakçı: {meetingDetails.participant} (
+              {meetingDetails.email})
+            </p>
+
+            <p>
+              Məkan:{" "}
+              {meetingDetails.location || meetingDetails.platform}
+            </p>
+
+            {!accessToken && (
+              <p className="hint">
+                Google bağlı deyil — real yaratmaq üçün qoşulun və
+                ya demo simulyasiyanı yoxlayın.
+              </p>
+            )}
 
             <p>Görüşü yaratmaq istəyirsiniz?</p>
 
-            <button
-              onClick={confirmMeeting}
-              className="analyze-button"
-              disabled={isCreating}
-            >
-              {isCreating
-                ? "Creating Meeting..."
-                : "Confirm Meeting"}
-            </button>
+            <div className="button-row">
+              <button
+                onClick={() => confirmMeeting(false)}
+                className="analyze-button"
+                disabled={isCreating}
+              >
+                {isCreating
+                  ? "Creating Meeting..."
+                  : "Confirm Meeting"}
+              </button>
 
-            <button
-              onClick={cancelMeeting}
-              className="analyze-button"
-              disabled={isCreating}
-            >
-              Cancel
-            </button>
+              <button
+                onClick={() => confirmMeeting(true)}
+                className="analyze-button demo-button"
+                disabled={isCreating}
+              >
+                {isCreating
+                  ? "Simulating..."
+                  : "Demo simulyasiya"}
+              </button>
+
+              <button
+                onClick={cancelMeeting}
+                className="analyze-button"
+                disabled={isCreating}
+              >
+                Cancel
+              </button>
+            </div>
           </div>
         )}
 
       {/* Uğurlu yaradılmış görüş */}
       {isConfirmed && createdEvent && (
         <div className="transcript-box">
-          <h3>Meeting Created Successfully!</h3>
+          <h3>
+            {createdMeta?.demo
+              ? "Demo Simulation Complete"
+              : "Meeting Created Successfully!"}
+          </h3>
 
-          <p>Görüş Google Calendar-a əlavə edildi.</p>
+          {createdMeta?.demo && (
+            <p className="demo-badge">
+              DEMO SİMULYASİYA — real tədbir yaradılmadı
+            </p>
+          )}
 
-          <p>Görüş: {createdEvent.summary}</p>
+          {!createdMeta?.demo && (
+            <p>Görüş Google Calendar-a əlavə edildi.</p>
+          )}
+
+          <p>
+            <strong>{createdEvent.summary}</strong>
+          </p>
+
+          {meetingDetails && (
+            <>
+              <p>
+                Tarix/saat: {meetingDetails.date},{" "}
+                {meetingDetails.time} ({meetingDetails.duration}{" "}
+                dəq, Asia/Baku)
+              </p>
+              <p>
+                İştirakçı: {meetingDetails.participant} (
+                {meetingDetails.email})
+              </p>
+              <p>
+                Məkan:{" "}
+                {meetingDetails.location || meetingDetails.platform}
+              </p>
+            </>
+          )}
+
+          <p>Tədbir ID-si: {createdEvent.id}</p>
 
           {createdEvent.hangoutLink ? (
             <p>
@@ -546,13 +737,15 @@ function VoiceAssistant({ accessToken }) {
                 Görüşə qoşul
               </a>
             </p>
+          ) : meetingDetails?.location ? (
+            <p>Fiziki görüş — onlayn link yoxdur.</p>
           ) : (
             <p>
               Google Meet linki hələ yaradılır və ya mövcud deyil.
             </p>
           )}
 
-          {createdEvent.htmlLink && (
+          {createdEvent.htmlLink ? (
             <p>
               <a
                 href={createdEvent.htmlLink}
@@ -562,6 +755,19 @@ function VoiceAssistant({ accessToken }) {
                 Google Calendar-da aç
               </a>
             </p>
+          ) : (
+            createdMeta?.demo && <p>Təqvim linki: demo rejimdə yoxdur.</p>
+          )}
+
+          {createdMeta?.stored && (
+            <p>
+              Status: Calendar ✓, Firestore ✓ (ID:{" "}
+              {createdMeta.meetingId})
+            </p>
+          )}
+
+          {!createdMeta?.stored && createdMeta?.storeWarning && (
+            <p>Status: Calendar ✓, Firestore ✗ — {createdMeta.storeWarning}</p>
           )}
         </div>
       )}

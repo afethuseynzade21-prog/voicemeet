@@ -70,11 +70,15 @@ function App() {
 
   const today = new Date();
 
-  const upcomingMeetings = meetings.filter((meeting) => {
-    const meetingDate = new Date(`${meeting.date}T${meeting.time}:00+04:00`);
+  const upcomingMeetings = meetings
+    .filter((meeting) => {
+      const meetingDate = new Date(`${meeting.date}T${meeting.time}:00+04:00`);
 
-    return meetingDate >= today;
-  });
+      return meetingDate >= today;
+    })
+    .sort((a, b) =>
+      `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`)
+    );
 
   const completedMeetings = meetings.filter((meeting) => {
     const meetingDate = new Date(`${meeting.date}T${meeting.time}:00+04:00`);
@@ -183,11 +187,58 @@ function App() {
               <h3>Upcoming Meetings</h3>
               <button>View all →</button>
             </div>
-            <div className="empty-state">
-              <div>📅</div>
-              <strong>No meetings yet</strong>
-              <p>Your upcoming meetings will appear here.</p>
-            </div>
+            {loadingMeetings ? (
+              <div className="empty-state">
+                <div>◷</div>
+                <strong>Loading...</strong>
+              </div>
+            ) : upcomingMeetings.length === 0 ? (
+              <div className="empty-state">
+                <div>📅</div>
+                <strong>No meetings yet</strong>
+                <p>Your upcoming meetings will appear here.</p>
+              </div>
+            ) : (
+              <div className="meeting-list">
+                {upcomingMeetings.slice(0, 5).map((meeting) => (
+                  <div key={meeting.id} className="meeting-item">
+                    <strong>
+                      {meeting.title ||
+                        `${meeting.participant || "İştirakçı"} ilə görüş`}
+                      {meeting.status && (
+                        <span
+                          className={`status-pill ${meeting.status === "demo" ? "demo" : "created"}`}
+                        >
+                          {meeting.status === "demo" ? "DEMO" : "CREATED"}
+                        </span>
+                      )}
+                    </strong>
+                    <span>
+                      {meeting.date}, {meeting.time}
+                      {meeting.duration
+                        ? ` (${meeting.duration} dəq)`
+                        : ""}
+                    </span>
+                    <span>
+                      {meeting.participant}
+                      {meeting.email ? ` (${meeting.email})` : ""}
+                    </span>
+                    <span>
+                      {meeting.location || meeting.platform || ""}
+                    </span>
+                    {meeting.meetLink && (
+                      <a
+                        href={meeting.meetLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Görüşə qoşul
+                      </a>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="content-card">
@@ -195,11 +246,35 @@ function App() {
               <h3>Recent Activity</h3>
               <span className="activity-label">LATEST</span>
             </div>
-            <div className="empty-state">
-              <div>◷</div>
-              <strong>No recent activity</strong>
-              <p>Your activity history will appear here.</p>
-            </div>
+            {meetings.length === 0 ? (
+              <div className="empty-state">
+                <div>◷</div>
+                <strong>No recent activity</strong>
+                <p>Your activity history will appear here.</p>
+              </div>
+            ) : (
+              <div className="meeting-list">
+                {meetings.slice(0, 5).map((meeting) => (
+                  <div key={meeting.id} className="meeting-item">
+                    <strong>
+                      {meeting.title ||
+                        `${meeting.participant || "İştirakçı"} ilə görüş`}
+                    </strong>
+                    <span>
+                      {meeting.status === "demo"
+                        ? "Demo simulyasiya yaradıldı"
+                        : "Görüş yaradıldı"}
+                      {meeting.calendarEventId
+                        ? ` • ID: ${meeting.calendarEventId}`
+                        : ""}
+                    </span>
+                    <span>
+                      {meeting.date}, {meeting.time}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </section>
       </main>

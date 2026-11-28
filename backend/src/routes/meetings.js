@@ -1,5 +1,8 @@
 import { Router } from "express";
-import { createCalendarEvent } from "../services/calendarService.js";
+import {
+  buildDemoEvent,
+  createCalendarEvent,
+} from "../services/calendarService.js";
 import {
   getMeetingsByUser,
   isFirestoreReady,
@@ -42,15 +45,10 @@ router.post("/parse/update", (req, res) => {
   return res.json({ details: updated, missing: getMissingDetails(updated) });
 });
 
-// POST /api/meetings — Calendar-da görüş yarat, Firestore-da saxla
+// POST /api/meetings — Calendar-da görüş yarat, Firestore-da saxla.
+// demo: true göndərilərsə token tələb olunmur, simulyasiya qaytarılır.
 router.post("/", optionalAuth, async (req, res) => {
-  const { details, calendarAccessToken } = req.body || {};
-
-  if (!calendarAccessToken) {
-    return res
-      .status(401)
-      .json({ error: "Əvvəlcə Google hesabını qoşmalısan." });
-  }
+  const { details, calendarAccessToken, demo } = req.body || {};
 
   if (!details) {
     return res.status(400).json({ error: "Görüş məlumatları tapılmadı." });
@@ -64,8 +62,16 @@ router.post("/", optionalAuth, async (req, res) => {
       .json({ error: "Görüşün bütün məlumatlarını tamamla.", missing });
   }
 
+  if (!demo && !calendarAccessToken) {
+    return res
+      .status(401)
+      .json({ error: "Əvvəlcə Google hesabını qoşmalısan." });
+  }
+
   try {
-    const event = await createCalendarEvent(calendarAccessToken, details);
+    const event = demo
+      ? buildDemoEvent(details)
+      : await createCalendarEvent(calendarAccessToken, details);
 
     let meetingId = null;
     let stored = false;
@@ -73,14 +79,21 @@ router.post("/", optionalAuth, async (req, res) => {
 
     if (req.firebaseUser && isFirestoreReady()) {
       try {
-        meetingId = await saveMeeting(req.firebaseUser.uid, details, event);
+        meetingId = await saveMeeting(req.firebaseUser.uid, details, event, {
+          demo: Boolean(demo),
+        });
         stored = true;
       } catch (err) {
         storeWarning = err.message;
       }
+    } else if (!req.firebaseUser) {
+      storeWarning = demo
+        ? "Demo görüş Firestore-da saxlanılmadı: giriş edilməyib."
+        : "Görüş Google Calendar-da yaradıldı, lakin giriş olmadığı üçün Firestore-da saxlanılmadı.";
     } else if (!isFirestoreReady()) {
-      storeWarning =
-        "Görüş Google Calendar-da yaradıldı, lakin backend-də Firestore konfiqurasiyası yoxdur.";
+      storeWarning = demo
+        ? "Demo görüş Firestore-da saxlanılmadı: backend-də Firestore konfiqurasiyası yoxdur."
+        : "Görüş Google Calendar-da yaradıldı, lakin backend-də Firestore konfiqurasiyası yoxdur.";
     }
 
     return res.status(201).json({ event, meetingId, stored, storeWarning });

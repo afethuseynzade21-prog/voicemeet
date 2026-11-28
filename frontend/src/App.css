@@ -528,3 +528,144 @@ nav {
 .analyze-button:hover {
   background: #6250d0;
 }
+
+.analyze-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.hint {
+  font-size: 12px;
+  color: #8a89a3;
+}
+
+.text-input {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  padding: 11px 13px;
+  border: 1px solid #d9d4f5;
+  border-radius: 9px;
+  font-size: 14px;
+  font-family: inherit;
+  color: #20243a;
+  background: white;
+}
+
+.details-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.details-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #68627f;
+}
+
+.details-grid input,
+.details-grid select {
+  padding: 9px 11px;
+  border: 1px solid #d9d4f5;
+  border-radius: 8px;
+  font-size: 14px;
+  font-family: inherit;
+  color: #20243a;
+  background: white;
+}
+
+.button-row {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.button-row .analyze-button {
+  margin: 15px 0 0;
+}
+
+.demo-button {
+  background: #b7791f;
+}
+
+.demo-button:hover {
+  background: #96610f;
+}
+
+.demo-badge {
+  display: inline-block;
+  background: #fff3d6;
+  border: 1px solid #e3b341;
+  color: #8a5a00;
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 1px;
+  padding: 6px 12px;
+  border-radius: 8px;
+}
+
+.meeting-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.meeting-item {
+  border: 1px solid #ededf4;
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-size: 13px;
+}
+
+.meeting-item strong {
+  display: block;
+  font-size: 13px;
+  color: #20243a;
+  margin-bottom: 5px;
+}
+
+.meeting-item span {
+  display: block;
+  color: #85889b;
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.meeting-item a {
+  color: #7865e9;
+  font-size: 12px;
+}
+
+.status-pill {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  padding: 2px 8px;
+  border-radius: 20px;
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+.status-pill.created {
+  background: #e5f9f1;
+  color: #1d9e6e;
+}
+
+.status-pill.demo {
+  background: #fff3d6;
+  color: #8a5a00;
+}
+
+@media (max-width: 650px) {
+  .details-grid {
+    grid-template-columns: 1fr;
+  }
+}
