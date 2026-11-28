@@ -12,6 +12,8 @@ npm run dev            # http://localhost:3001 (watch rejimi)
 npm start              # production rejimi
 ```
 
+Interaktiv Swagger sənədi: `http://localhost:3001/api-docs`
+
 ## Endpoint-lər
 
 | Metod | Yol                        | Auth              | Təyinat                          |
