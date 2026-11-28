@@ -1,0 +1,192 @@
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { useGoogleLogin } from "@react-oauth/google";
+import { FiLogOut, FiMoon, FiSettings, FiSun, FiX } from "react-icons/fi";
+import { useNavigate } from "../router";
+import {
+  loginWithGoogle,
+  logoutFromFirebase,
+} from "../firebase/authService";
+import "./SettingsDrawer.css";
+
+function SettingsDrawer({
+  firebaseUser,
+  isCalendarConnected,
+  onTokenReceived,
+  onCalendarDisconnect,
+  onLoggedOut,
+  theme,
+  onThemeChange,
+}) {
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const navigate = useNavigate();
+
+  const calendarLogin = useGoogleLogin({
+    scope: "https://www.googleapis.com/auth/calendar.events",
+    onSuccess: (tokenResponse) => {
+      onTokenReceived(tokenResponse.access_token);
+      setError("");
+      setLoading(false);
+    },
+    onError: () => {
+      setError("Google Calendar bağlantısı alınmadı.");
+      setLoading(false);
+    },
+  });
+
+  useEffect(() => {
+    if (!open) return;
+
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+
+    document.addEventListener("keydown", onKeyDown);
+    document.body.style.overflow = "hidden";
+
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = "";
+    };
+  }, [open]);
+
+  const close = () => {
+    setOpen(false);
+    setError("");
+  };
+
+  const handleConnect = async () => {
+    try {
+      setLoading(true);
+      setError("");
+
+      if (!firebaseUser) {
+        await loginWithGoogle();
+      }
+
+      calendarLogin();
+    } catch (err) {
+      setError(err.message);
+      setLoading(false);
+    }
+  };
+
+  const handleCalendarDisconnect = () => {
+    onCalendarDisconnect();
+    setError("");
+  };
+
+  const handleLogout = async () => {
+    try {
+      setLoading(true);
+      setError("");
+      await logoutFromFirebase();
+      onLoggedOut();
+      setOpen(false);
+      navigate("/");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <>
+      <button
+        className="icon-btn drawer-gear"
+        onClick={() => setOpen(true)}
+        title="Tənzimləmələr"
+      >
+        <FiSettings />
+        {!isCalendarConnected && <span className="drawer-alert-dot" />}
+      </button>
+
+      {open &&
+        createPortal(
+          <>
+            <div className="drawer-overlay" onClick={close} />
+            <aside className="drawer">
+              <div className="drawer-head">
+                <h2>Tənzimləmələr</h2>
+                <button className="icon-btn" onClick={close} title="Bağla">
+                  <FiX />
+                </button>
+              </div>
+
+              <div className="drawer-body">
+                <section className="drawer-section">
+                  <h3>Görünüş</h3>
+                  <div className="theme-switch drawer-theme">
+                    <button
+                      className={theme === "light" ? "active" : ""}
+                      onClick={() => onThemeChange("light")}
+                    >
+                      <FiSun />
+                      İşıqlı
+                    </button>
+                    <button
+                      className={theme === "dark" ? "active" : ""}
+                      onClick={() => onThemeChange("dark")}
+                    >
+                      <FiMoon />
+                      Qaranlıq
+                    </button>
+                  </div>
+                </section>
+
+                <section className="drawer-section">
+                  <h3>Google Calendar</h3>
+                  <p className="drawer-status">
+                    <span
+                      className={`drawer-dot ${isCalendarConnected ? "on" : "off"}`}
+                    />
+                    {isCalendarConnected ? "Qoşulub" : "Qoşulmayıb"}
+                  </p>
+                  {!isCalendarConnected && (
+                    <p className="hint">Görüş yaratmaq üçün təqvimini qoş.</p>
+                  )}
+                  {isCalendarConnected ? (
+                    <button
+                      className="btn btn-ghost drawer-btn"
+                      onClick={handleCalendarDisconnect}
+                    >
+                      Bağlantını kəs
+                    </button>
+                  ) : (
+                    <button
+                      className="btn btn-primary drawer-btn"
+                      onClick={handleConnect}
+                      disabled={loading}
+                    >
+                      {loading ? "Qoşulur..." : "Təqvimi qoş"}
+                    </button>
+                  )}
+                </section>
+
+                <section className="drawer-section">
+                  <h3>Hesab</h3>
+                  <p className="drawer-email">{firebaseUser?.email}</p>
+                  <button
+                    className="btn btn-ghost drawer-btn"
+                    onClick={handleLogout}
+                    disabled={loading}
+                  >
+                    <FiLogOut />
+                    {loading ? "Çıxılır..." : "Çıxış"}
+                  </button>
+                </section>
+
+                {error && <p className="drawer-error">{error}</p>}
+              </div>
+            </aside>
+          </>,
+          document.body
+        )}
+    </>
+  );
+}
+
+export default SettingsDrawer;

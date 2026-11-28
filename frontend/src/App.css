@@ -34,35 +34,35 @@
 
 [data-theme="dark"] {
   color-scheme: dark;
-  --bg: #14141f;
-  --text: #ececf1;
-  --text-soft: #cfcfdd;
-  --muted: #a5a6bc;
-  --faint: #8f90a8;
-  --label: #b9b8d0;
-  --card-bg: #1e1f31;
-  --border: #2d2e44;
-  --input-border: #3b3c58;
-  --input-bg: #26273d;
-  --input-disabled-bg: #22232f;
-  --input-disabled-text: #6f7089;
-  --header-bg: rgba(20, 20, 31, 0.9);
+  --bg: #000000;
+  --text: #ededed;
+  --text-soft: #d4d4d4;
+  --muted: #a3a3a3;
+  --faint: #737373;
+  --label: #b5b5b5;
+  --card-bg: #111111;
+  --border: #262626;
+  --input-border: #3d3d3d;
+  --input-bg: #1a1a1a;
+  --input-disabled-bg: #141414;
+  --input-disabled-text: #6b6b6b;
+  --header-bg: rgba(0, 0, 0, 0.85);
   --accent: #8472f2;
   --accent-hover: #9385ff;
   --link: #a89bff;
-  --btn-dark-bg: #ececf1;
-  --btn-dark-bg-hover: #cfcfda;
-  --btn-dark-text: #17182c;
-  --ghost-bg: #26273d;
-  --ghost-hover: #2e2f45;
+  --btn-dark-bg: #ededed;
+  --btn-dark-bg-hover: #d4d4d4;
+  --btn-dark-text: #000000;
+  --ghost-bg: #1a1a1a;
+  --ghost-hover: #262626;
   --error-bg: #3a2124;
   --error-border: #7a3434;
   --error-text: #ffa09e;
-  --mono-bg: #2a2b40;
-  --switch-active-bg: #34354e;
+  --mono-bg: #1f1f1f;
+  --switch-active-bg: #2e2e2e;
   --shadow-soft: rgba(0, 0, 0, 0.3);
   --shadow-strong: rgba(0, 0, 0, 0.45);
-  --typing-dot: #6f7089;
+  --typing-dot: #737373;
 }
 
 * {
@@ -123,45 +123,9 @@
   gap: 10px;
 }
 
-.google-auth {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.google-auth button {
-  padding: 8px 14px;
-  background: var(--btn-dark-bg);
-  color: var(--btn-dark-text);
-  border: none;
-  border-radius: 9px;
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 600;
-  font-family: inherit;
-  white-space: nowrap;
-}
-
-.google-auth button:hover {
-  background: var(--btn-dark-bg-hover);
-}
-
-.google-auth button:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
 .error-message {
   color: var(--error-text);
   font-size: 12px;
-}
-
-/* Tənzimləmələr */
-
-.settings-wrap {
-  position: relative;
 }
 
 .icon-btn {
@@ -184,38 +148,6 @@
 
 .icon-btn svg {
   display: block;
-}
-
-.settings-menu {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 8px);
-  min-width: 240px;
-  background: var(--card-bg);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 14px;
-  box-shadow: 0 8px 30px var(--shadow-strong);
-  z-index: 50;
-}
-
-.settings-title {
-  font-size: 13px;
-  font-weight: 700;
-  margin-bottom: 12px;
-  color: var(--text);
-}
-
-.settings-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.settings-row span {
-  font-size: 13px;
-  color: var(--muted);
 }
 
 .theme-switch {

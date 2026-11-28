@@ -1,7 +1,6 @@
 import { useState, useEffect } from "react";
 import Chat from "./components/Chat";
-import GoogleCalendarAuth from "./components/GoogleCalendarAuth";
-import SettingsMenu from "./components/SettingsMenu";
+import SettingsDrawer from "./components/SettingsDrawer";
 import Landing from "./pages/Landing";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
@@ -78,16 +77,15 @@ function App() {
                   </Link>
 
                   <div className="header-right">
-                    <GoogleCalendarAuth
-                      isConnected={!!accessToken}
+                    <SettingsDrawer
                       firebaseUser={firebaseUser}
+                      isCalendarConnected={!!accessToken}
                       onTokenReceived={setAccessToken}
-                      onDisconnect={() => {
-                        setAccessToken(null);
-                        setFirebaseUser(null);
-                      }}
+                      onCalendarDisconnect={() => setAccessToken(null)}
+                      onLoggedOut={() => setAccessToken(null)}
+                      theme={theme}
+                      onThemeChange={setTheme}
                     />
-                    <SettingsMenu theme={theme} onThemeChange={setTheme} />
                   </div>
                 </header>
 
