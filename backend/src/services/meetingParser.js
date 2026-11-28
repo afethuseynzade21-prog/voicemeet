@@ -1,0 +1,359 @@
+
+const months = {
+  yanvar: 0,
+  fevral: 1,
+  mart: 2,
+  aprel: 3,
+  may: 4,
+  iyun: 5,
+  iyul: 6,
+  avqust: 7,
+  sentyabr: 8,
+  oktyabr: 9,
+  noyabr: 10,
+  dekabr: 11,
+};
+
+const numberWords = {
+  sifir: 0,
+  sıfır: 0,
+  bir: 1,
+  iki: 2,
+  uc: 3,
+  üç: 3,
+  dord: 4,
+  dörd: 4,
+  bes: 5,
+  beş: 5,
+  alti: 6,
+  altı: 6,
+  yeddi: 7,
+  sekkiz: 8,
+  doqquz: 9,
+  on: 10,
+  iyirmi: 20,
+  otuz: 30,
+  qirx: 40,
+  qırx: 40,
+  əlli: 50,
+  elli: 50,
+};
+
+const LOCATION_CUES = [
+  "ofis",
+  "ünvan",
+  "unvan",
+  "küçə",
+  "kuce",
+  "prospekt",
+  "bina",
+  "mərtəbə",
+  "mertebe",
+  "otaq",
+  "mərkəz",
+  "merkez",
+  "restoran",
+  "kafe",
+];
+
+function capitalize(text) {
+  const value = String(text || "").trim();
+
+  if (!value) return value;
+
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+function parseSpokenTime(text) {
+  // 10:30 və ya 10.30
+  let match = text.match(/(?:saat\s*)?(\d{1,2})[:.](\d{2})/);
+
+  if (match) {
+    const hour = Number(match[1]);
+    const minute = Number(match[2]);
+
+    if (hour <= 23 && minute <= 59) {
+      return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+    }
+  }
+
+  // Saat on otuzda
+  match = text.match(
+    /(?:saat\s+)?(on|iyirmi|otuz|qirx|qırx|bir|iki|uc|üç|dord|dörd|bes|beş)\s+(otuz|on|iyirmi|qirx|qırx|əlli|elli|bir|iki|uc|üç|dord|dörd|bes|beş)(?:da|də|ta|tə)?/
+  );
+
+  if (match) {
+    const hour = numberWords[match[1]];
+    const minute = numberWords[match[2]];
+
+    if (hour <= 23 && minute <= 59) {
+      return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+    }
+  }
+
+  return null;
+}
+
+function parseDate(text, now = new Date()) {
+  if (text.includes("sabah")) {
+    const date = new Date(now);
+    date.setDate(date.getDate() + 1);
+
+    return date.toISOString().slice(0, 10);
+  }
+
+  const dateMatch = text.match(
+    /(\d{1,2})\s+(yanvar|fevral|mart|aprel|may|iyun|iyul|avqust|sentyabr|oktyabr|noyabr|dekabr)/
+  );
+
+  if (!dateMatch) return null;
+
+  const day = Number(dateMatch[1]);
+  const month = months[dateMatch[2]];
+
+  const date = new Date(now.getFullYear(), month, day);
+
+  if (date.getMonth() !== month || date.getDate() !== day) {
+    return null;
+  }
+
+  if (date < new Date(now.getFullYear(), now.getMonth(), now.getDate())) {
+    date.setFullYear(date.getFullYear() + 1);
+  }
+
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, "0"),
+    String(date.getDate()).padStart(2, "0"),
+  ].join("-");
+}
+
+function parseDuration(text) {
+  if (/yarım\s*saat/.test(text)) {
+    return 30;
+  }
+
+  const hourMatch = text.match(/(\d+)\s*saatlıq/);
+
+  if (hourMatch) {
+    return Number(hourMatch[1]) * 60;
+  }
+
+  const durationMatch = text.match(
+    /(\d+)\s*(?:dəqiqə|deqiqe|minut)(?:lik)?/
+  );
+
+  if (durationMatch) {
+    return Number(durationMatch[1]);
+  }
+
+  return null;
+}
+
+function parseParticipant(text) {
+  const participantMatch =
+    text.match(/\b([a-zəğıöüşç]+?)\s+(?:ilə|ile)\s+görüş/) ||
+    text.match(/\b([a-zəğıöüşç]+?)(?:lə|la|le)\s+görüş/);
+
+  if (!participantMatch) return null;
+
+  return capitalize(participantMatch[1]);
+}
+
+function parseEmail(text) {
+  const match = text.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i);
+
+  return match ? match[0] : null;
+}
+
+function parsePlatform(text) {
+  if (text.includes("google meet")) {
+    return "Google Meet";
+  }
+
+  if (text.includes("zoom")) {
+    return "Zoom";
+  }
+
+  if (text.includes("teams")) {
+    return "Microsoft Teams";
+  }
+
+  return null;
+}
+
+function parseLocation(text) {
+  if (text.includes("ofis")) {
+    return "Ofis";
+  }
+
+  const match = text.match(/(?:ünvan|unvan|yer|məkan|mekan)\s*:?\s*([^,.;!?]+)/);
+
+  if (match && match[1].trim()) {
+    return capitalize(match[1]);
+  }
+
+  return null;
+}
+
+function parseTitle(text, participant) {
+  const quoted = text.match(/["«»“”]([^"«»“”]+)["«»“”]/);
+
+  if (quoted && quoted[1].trim()) {
+    return quoted[1].trim();
+  }
+
+  const topic = text.match(/(?:mövzu|movzu|başlıq|basliq)\s*:?\s*([^,.;!?]+)/);
+
+  if (topic && topic[1].trim()) {
+    return capitalize(topic[1]);
+  }
+
+  if (participant) {
+    return `${participant} ilə görüş`;
+  }
+
+  return "Görüş";
+}
+
+// Qısa cavab (məs: "Aysel") iştirakçı adı kimi qəbul edilir.
+function guessName(normalized) {
+  if (/[@\d]/.test(normalized)) return null;
+
+  if (LOCATION_CUES.some((cue) => normalized.includes(cue))) return null;
+
+  const words = normalized.split(/\s+/).filter(Boolean);
+
+  if (words.length < 1 || words.length > 2 || normalized.length > 30) {
+    return null;
+  }
+
+  return words.map(capitalize).join(" ");
+}
+
+export function parseMeetingRequest(text) {
+  const normalized = String(text || "").toLowerCase();
+
+  const participant = parseParticipant(normalized);
+  const platform = parsePlatform(normalized);
+
+  // Onlayn platforma deyilibsə o üstündür, yoxsa fiziki ünvan axtarılır.
+  const location = platform ? null : parseLocation(normalized);
+
+  return {
+    title: parseTitle(normalized, participant),
+    date: parseDate(normalized),
+    time: parseSpokenTime(normalized),
+    duration: parseDuration(normalized),
+    participant,
+    email: parseEmail(normalized),
+    platform,
+    location,
+  };
+}
+
+export function getMissingDetails(details) {
+  const questions = [];
+
+  if (!details.date) {
+    questions.push("Görüş hansı tarixdə olacaq?");
+  }
+
+  if (!details.time) {
+    questions.push("Görüş saat neçədə olacaq?");
+  }
+
+  if (!details.participant) {
+    questions.push("Görüşdə kim iştirak edəcək?");
+  }
+
+  if (!details.email) {
+    questions.push("İştirakçının e-poçt ünvanı nədir? (dəvət üçün)");
+  }
+
+  if (!details.duration) {
+    questions.push("Görüş neçə dəqiqə davam edəcək?");
+  }
+
+  if (!details.platform && !details.location) {
+    questions.push(
+      "Görüş onlayn olacaq, yoxsa fiziki ünvanı yazın? (məs: Google Meet, Zoom və ya ofis ünvanı)"
+    );
+  }
+
+  return questions;
+}
+
+// Cavabdan bütün əskik sahələri doldurmağa çalışır.
+export function updateMeetingDetails(details, answer) {
+  const raw = String(answer || "").trim();
+  const normalized = raw.toLowerCase();
+
+  const updatedDetails = { ...details };
+
+  if (!updatedDetails.date) {
+    updatedDetails.date = parseDate(normalized);
+  }
+
+  if (!updatedDetails.time) {
+    updatedDetails.time = parseSpokenTime(normalized);
+  }
+
+  if (!updatedDetails.duration) {
+    updatedDetails.duration = parseDuration(normalized);
+  }
+
+  if (!updatedDetails.email) {
+    updatedDetails.email = parseEmail(normalized);
+  }
+
+  if (!updatedDetails.participant) {
+    updatedDetails.participant =
+      parseParticipant(normalized) || guessName(normalized);
+  }
+
+  if (!updatedDetails.platform) {
+    updatedDetails.platform = parsePlatform(normalized);
+  }
+
+  if (!updatedDetails.platform && !updatedDetails.location) {
+    updatedDetails.location =
+      parseLocation(normalized) || guessLocation(raw, normalized, updatedDetails);
+  }
+
+  return updatedDetails;
+}
+
+// Tanınmayan uzun cavab: iştirakçı artıq məlumdursa, ünvan sayılır.
+function guessLocation(raw, normalized, details) {
+  const trimmed = String(raw || "").trim();
+
+  if (trimmed.length < 3 || trimmed.length > 120) return null;
+  if (parseEmail(normalized)) return null;
+
+  const hasCue = LOCATION_CUES.some((cue) => normalized.includes(cue));
+
+  if (!details.participant && !hasCue) return null;
+
+  return capitalize(trimmed);
+}
+
+// Tarix/saat/müddət cəhətdən yararsızdırsa xəta mətni, yoxsa null.
+export function getInvalidDetailsError(details) {
+  const { date, time, duration } = details || {};
+
+  if (
+    !date ||
+    !time ||
+    !Number.isFinite(Number(duration)) ||
+    Number(duration) <= 0
+  ) {
+    return "Tarix, saat və müddət məlumatlarını yoxla.";
+  }
+
+  return null;
+}
+
+export function isPhysicalMeeting(details) {
+  return Boolean(details?.location);
+}

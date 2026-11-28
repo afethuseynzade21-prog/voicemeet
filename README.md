@@ -1,16 +1,77 @@
-# React + Vite
+# VoiceMeet AI
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Səsli idarə olunan görüş köməkçisi. İstifadəçi Azərbaycan dilində danışır,
+tətbiq Google Calendar-da görüş yaradır və Firestore-da saxlayır.
 
-Currently, two official plugins are available:
+## Struktur
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+```text
+voicemeet/
+├── frontend/          # React + Vite tətbiqi
+│   ├── public/
+│   ├── src/
+│   │   ├── components/    # VoiceAssistant, GoogleCalendarAuth
+│   │   ├── firebase/      # Auth + Firestore (birbaşa rejim üçün)
+│   │   └── services/      # api.js (backend klienti), meetingParser.js (fallback)
+│   ├── index.html
+│   ├── vite.config.js
+│   └── package.json
+├── backend/           # Express API
+│   └── src/
+│       ├── server.js          # giriş nöqtəsi
+│       ├── app.js             # Express tətbiqi
+│       ├── routes/            # /api/meetings endpoint-ləri
+│       ├── services/          # parser, calendar, firestore
+│       └── middleware/        # Firebase auth
+└── package.json       # root skriptlər (hər iki tərəfi idarə edir)
+```
 
-## React Compiler
+## İş rejimləri
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Frontend **backend-öncəlikli** işləyir:
 
-## Expanding the Oxlint configuration
+1. Backend əlçatandırsa (`VITE_API_URL`) — bütün əməliyyatlar API üzərindən gedir.
+2. Backend əlçatmazdırsa — frontend köhnə birbaşa rejimə keçir
+   (brauzerdən Google Calendar + Firestore-a birbaşa sorğu).
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+Backend-də Firestore opsionaldır: Firebase Admin credential-ı verilməyibsə
+görüşlər yalnız Google Calendar-da yaradılır, siyahı endpoint-i 503 qaytarır
+və frontend siyahını birbaşa Firestore-dan oxuyur.
+
+## Tez başlanğıc
+
+```bash
+# 1. Asılılıqlar (root-dan bir dəfə)
+npm run install:all
+npm install
+
+# 2a. Hər ikisini bir yerdə
+npm run dev:all
+
+# 2b. və ya ayrı terminallarda
+npm run dev:frontend   # http://localhost:5173
+npm run dev:backend    # http://localhost:3001
+```
+
+## Konfiqurasiya
+
+| Fayl                  | Mənbə              | Təyinat                                   |
+| --------------------- | ------------------ | ----------------------------------------- |
+| `frontend/.env`       | `frontend/.env.example` | Google OAuth + Firebase (client) + `VITE_API_URL` |
+| `backend/.env`        | `backend/.env.example`  | `PORT`, `FRONTEND_URL`, Firebase Admin (opsional) |
+
+Backend-də Firestore yaddaşını aktivləşdirmək üçün ya
+`GOOGLE_APPLICATION_CREDENTIALS` (service account faylı), ya da
+`FIREBASE_SERVICE_ACCOUNT_JSON` (JSON mətni) doldurulmalıdır.
+
+## Skriptlər (root)
+
+| Skript             | Təyinat                          |
+| ------------------ | -------------------------------- |
+| `npm run dev:all`  | frontend + backend birlikdə      |
+| `npm run build`    | frontend production build-i      |
+| `npm run lint`     | frontend lint (oxlint)           |
+| `npm run preview`  | build-i lokalda önizləmə         |
+| `npm run start:backend` | backend production rejimdə  |
+
+API sənədi üçün bax: [backend/README.md](backend/README.md)

@@ -7,6 +7,14 @@ import {
   updateMeetingDetails,
 } from "../services/meetingParser";
 
+import {
+  createMeetingRemote,
+  isBackendUnreachable,
+  parseMeetingRemote,
+  updateMeetingRemote,
+} from "../services/api";
+
+import { auth } from "../firebase/config";
 import { saveMeeting } from "../firebase/meetingService";
 
 function VoiceAssistant({ accessToken }) {
@@ -94,18 +102,34 @@ function VoiceAssistant({ accessToken }) {
     }
   };
 
-  // Səsli sorğunu analiz etmək
-  const analyzeRequest = () => {
+  // Səsli sorğunu analiz etmək (əvvəlcə backend, əlçatmazdırsa lokal)
+  const analyzeRequest = async () => {
     if (!transcript.trim()) {
       setError("Əvvəlcə görüş məlumatını daxil et.");
       return;
     }
 
-    try {
-      setError("");
-      setSuccessMessage("");
-      setCreatedEvent(null);
+    setError("");
+    setSuccessMessage("");
+    setCreatedEvent(null);
 
+    try {
+      const { details } = await parseMeetingRemote(transcript);
+
+      setMeetingDetails(details);
+      setMissingQuestions(getMissingDetails(details));
+
+      setIsConfirmed(false);
+      setIsCancelled(false);
+      return;
+    } catch (err) {
+      if (!isBackendUnreachable(err)) {
+        setError(err.message);
+        return;
+      }
+    }
+
+    try {
       const details = parseMeetingRequest(transcript);
 
       setMeetingDetails(details);
@@ -118,9 +142,31 @@ function VoiceAssistant({ accessToken }) {
     }
   };
 
-  // Əlavə məlumatları qəbul etmək
-  const handleAdditionalAnswer = () => {
+  // Əlavə məlumatları qəbul etmək (əvvəlcə backend, əlçatmazdırsa lokal)
+  const handleAdditionalAnswer = async () => {
     if (!answer.trim() || !meetingDetails) return;
+
+    try {
+      const { details: updatedDetails } = await updateMeetingRemote(
+        meetingDetails,
+        answer
+      );
+
+      setMeetingDetails(updatedDetails);
+      setMissingQuestions(getMissingDetails(updatedDetails));
+
+      setIsConfirmed(false);
+      setIsCancelled(false);
+      setCreatedEvent(null);
+      setError("");
+      setAnswer("");
+      return;
+    } catch (err) {
+      if (!isBackendUnreachable(err)) {
+        setError(err.message);
+        return;
+      }
+    }
 
     try {
       const updatedDetails = updateMeetingDetails(
@@ -141,7 +187,7 @@ function VoiceAssistant({ accessToken }) {
     }
   };
 
-  // Görüş yaratmaq
+  // Görüş yaratmaq (əvvəlcə backend, əlçatmazdırsa birbaşa rejim)
   const confirmMeeting = async () => {
     if (isCreating) return;
 
@@ -158,6 +204,49 @@ function VoiceAssistant({ accessToken }) {
     if (getMissingDetails(meetingDetails).length > 0) {
       setError("Görüşün bütün məlumatlarını tamamla.");
       return;
+    }
+
+    try {
+      setIsCreating(true);
+      setError("");
+      setSuccessMessage("");
+      setCreatedEvent(null);
+
+      const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+
+      const data = await createMeetingRemote(
+        meetingDetails,
+        accessToken,
+        idToken
+      );
+
+      setCreatedEvent(data.event);
+      setIsConfirmed(true);
+      setIsCancelled(false);
+
+      if (data.stored) {
+        setSuccessMessage(
+          "Görüş Google Calendar və Firestore-da uğurla saxlanıldı!"
+        );
+      } else if (data.storeWarning) {
+        setSuccessMessage(
+          "Görüş Google Calendar-da yaradıldı, lakin Firestore-da saxlanılmadı: " +
+            data.storeWarning
+        );
+      } else {
+        setSuccessMessage("Görüş Google Calendar-da yaradıldı!");
+      }
+
+      return;
+    } catch (err) {
+      if (!isBackendUnreachable(err)) {
+        console.error("Meeting creation error:", err);
+        setError(err.message);
+        return;
+      }
+      // Backend əlçatmazdır — aşağıdakı birbaşa rejimə keçirik.
+    } finally {
+      setIsCreating(false);
     }
 
     const { date, time, duration } = meetingDetails;

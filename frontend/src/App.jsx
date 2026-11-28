@@ -3,6 +3,7 @@ import VoiceAssistant from "./components/VoiceAssistant";
 import GoogleCalendarAuth from "./components/GoogleCalendarAuth";
 import "./App.css";
 import { getMeetings } from "./firebase/meetingService";
+import { getMeetingsRemote, isBackendUnreachable } from "./services/api";
 import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "./firebase/config";
 
@@ -31,6 +32,25 @@ function App() {
     const loadMeetings = async () => {
       try {
         setLoadingMeetings(true);
+
+        try {
+          const idToken = await auth.currentUser?.getIdToken();
+          const { meetings: data } = await getMeetingsRemote(idToken);
+
+          setMeetings(data);
+
+          console.log("Meetings loaded into state:", data);
+          return;
+        } catch (backendError) {
+          if (
+            !isBackendUnreachable(backendError) &&
+            backendError.status !== 503
+          ) {
+            throw backendError;
+          }
+
+          console.log("Backend əlçatmazdır, birbaşa rejimə keçilir.");
+        }
 
         const data = await getMeetings();
         setMeetings(data);
