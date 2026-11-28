@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import Chat from "./components/Chat";
 import GoogleCalendarAuth from "./components/GoogleCalendarAuth";
+import SettingsMenu from "./components/SettingsMenu";
 import "./App.css";
 import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "./firebase/config";
@@ -8,6 +9,9 @@ import { auth } from "./firebase/config";
 function App() {
   const [accessToken, setAccessToken] = useState(null);
   const [firebaseUser, setFirebaseUser] = useState(null);
+  const [theme, setTheme] = useState(
+    () => localStorage.getItem("voicemeet-theme") || "light"
+  );
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
@@ -16,6 +20,11 @@ function App() {
 
     return () => unsubscribe();
   }, []);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("voicemeet-theme", theme);
+  }, [theme]);
 
   return (
     <div className="app">
@@ -32,6 +41,7 @@ function App() {
               setFirebaseUser(null);
             }}
           />
+          <SettingsMenu theme={theme} onThemeChange={setTheme} />
         </div>
       </header>
 
