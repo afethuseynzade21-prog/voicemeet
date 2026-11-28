@@ -64,17 +64,17 @@ function GoogleCalendarAuth({
             <p>Google Calendar bağlantısı aktivdir.</p>
           ) : (
             <button onClick={handleLogin} disabled={loading}>
-              {loading ? "Connecting..." : "Reconnect Calendar"}
+              {loading ? "Qoşulur..." : "Təqvimi yenidən qoş"}
             </button>
           )}
 
           <button onClick={handleDisconnect}>
-            Disconnect
+            Bağlantını kəs
           </button>
         </>
       ) : (
         <button onClick={handleLogin} disabled={loading}>
-          {loading ? "Connecting..." : "Continue with Google"}
+          {loading ? "Qoşulur..." : "Google ilə davam et"}
         </button>
       )}
 

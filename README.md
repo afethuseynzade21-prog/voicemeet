@@ -10,7 +10,7 @@ voicemeet/
 ├── frontend/          # React + Vite tətbiqi
 │   ├── public/
 │   ├── src/
-│   │   ├── components/    # VoiceAssistant, GoogleCalendarAuth
+│   │   ├── components/    # Chat (söhbət UI), GoogleCalendarAuth
 │   │   ├── firebase/      # Auth + Firestore (birbaşa rejim üçün)
 │   │   └── services/      # api.js (backend klienti), meetingParser.js (fallback)
 │   ├── index.html

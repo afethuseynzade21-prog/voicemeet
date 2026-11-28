@@ -1,0 +1,971 @@
+import { useState, useEffect, useRef } from "react";
+import { FiMic, FiSend } from "react-icons/fi";
+
+import {
+  parseMeetingRequest,
+  getMissingDetails,
+  updateMeetingDetails,
+} from "../services/meetingParser";
+
+import {
+  buildCalendarEventBody,
+  buildDemoEvent,
+} from "../services/calendarEvent";
+
+import {
+  createMeetingRemote,
+  getMeetingsRemote,
+  isBackendUnreachable,
+  parseMeetingRemote,
+  updateMeetingRemote,
+} from "../services/api";
+
+import { auth } from "../firebase/config";
+import { getMeetings, saveMeeting } from "../firebase/meetingService";
+
+let messageSeq = 0;
+const nextId = () => `msg-${Date.now()}-${messageSeq++}`;
+
+const LIST_HINTS = [
+  "görüşlərim",
+  "görüşləri",
+  "görüş siyahısı",
+  "siyahını göstər",
+  "upcoming",
+];
+
+function isListIntent(text) {
+  const normalized = String(text || "").toLowerCase();
+
+  return LIST_HINTS.some((hint) => normalized.includes(hint));
+}
+
+function Chat({ accessToken }) {
+  const [messages, setMessages] = useState([]);
+  const [input, setInput] = useState("");
+  const [isListening, setIsListening] = useState(false);
+  const [isWorking, setIsWorking] = useState(false);
+
+  const [meetingDetails, setMeetingDetails] = useState(null);
+  const [activeId, setActiveId] = useState(null);
+  const [missingQuestions, setMissingQuestions] = useState([]);
+
+  const recognitionRef = useRef(null);
+  const bottomRef = useRef(null);
+
+  const pushMessage = (message) =>
+    setMessages((prev) => [...prev, { id: nextId(), ...message }]);
+
+  const updateMessage = (id, patch) =>
+    setMessages((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, ...patch } : item))
+    );
+
+  // Speech Recognition — tanınan mətn birbaşa giriş qutusuna düşür
+  useEffect(() => {
+    const SpeechRecognition =
+      window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    if (!SpeechRecognition) {
+      return;
+    }
+
+    const recognition = new SpeechRecognition();
+
+    recognition.lang = "az-AZ";
+    recognition.continuous = true;
+    recognition.interimResults = true;
+
+    recognition.onresult = (event) => {
+      let text = "";
+
+      for (let i = 0; i < event.results.length; i++) {
+        text += event.results[i][0].transcript + " ";
+      }
+
+      setInput(text.trim());
+    };
+
+    recognition.onend = () => {
+      setIsListening(false);
+    };
+
+    recognition.onerror = (event) => {
+      pushMessage({
+        role: "assistant",
+        kind: "error",
+        text: "Səs tanıma xətası: " + event.error,
+      });
+      setIsListening(false);
+    };
+
+    recognitionRef.current = recognition;
+
+    return () => {
+      recognition.stop();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, isWorking]);
+
+  // Mikrofonu idarə etmək
+  const toggleListening = () => {
+    if (!recognitionRef.current || isWorking) {
+      if (!recognitionRef.current) {
+        pushMessage({
+          role: "assistant",
+          kind: "error",
+          text: "Brauzer səs tanıma funksiyasını dəstəkləmir. Əmri mətnlə yazın.",
+        });
+      }
+      return;
+    }
+
+    if (isListening) {
+      recognitionRef.current.stop();
+      setIsListening(false);
+    } else {
+      setInput("");
+
+      try {
+        recognitionRef.current.start();
+        setIsListening(true);
+      } catch {
+        pushMessage({
+          role: "assistant",
+          kind: "error",
+          text: "Mikrofonu başlatmaq mümkün olmadı.",
+        });
+      }
+    }
+  };
+
+  // Göndər: yeni əmr, dəqiqləşdirmə cavabı və ya siyahı istəyi
+  const handleSend = async (rawText) => {
+    const text = String(rawText ?? input).trim();
+
+    if (!text || isWorking) return;
+
+    if (isListening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setIsListening(false);
+    }
+
+    pushMessage({ role: "user", kind: "text", text });
+    setInput("");
+
+    if (meetingDetails && missingQuestions.length > 0) {
+      await submitAnswer(text);
+    } else if (!meetingDetails && isListIntent(text)) {
+      await showMeetings();
+    } else {
+      await analyzeCommand(text);
+    }
+  };
+
+  // Yeni əmri analiz etmək (əvvəlcə backend, əlçatmazdırsa lokal)
+  const analyzeCommand = async (command) => {
+    setIsWorking(true);
+
+    try {
+      let details;
+
+      try {
+        ({ details } = await parseMeetingRemote(command));
+      } catch (err) {
+        if (!isBackendUnreachable(err)) {
+          pushMessage({ role: "assistant", kind: "error", text: err.message });
+          return;
+        }
+
+        details = parseMeetingRequest(command);
+      }
+
+      if (activeId) {
+        updateMessage(activeId, { status: "superseded" });
+      }
+
+      const id = nextId();
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          id,
+          role: "assistant",
+          kind: "meeting",
+          details,
+          status: "active",
+        },
+      ]);
+      setActiveId(id);
+      setMeetingDetails(details);
+      setMissingQuestions(getMissingDetails(details));
+    } catch {
+      pushMessage({
+        role: "assistant",
+        kind: "error",
+        text: "Görüş məlumatlarını analiz etmək mümkün olmadı.",
+      });
+    } finally {
+      setIsWorking(false);
+    }
+  };
+
+  // Dəqiqləşdirmə sualına cavab
+  const submitAnswer = async (text) => {
+    setIsWorking(true);
+
+    try {
+      let updated;
+
+      try {
+        ({ details: updated } = await updateMeetingRemote(
+          meetingDetails,
+          text
+        ));
+      } catch (err) {
+        if (!isBackendUnreachable(err)) {
+          pushMessage({ role: "assistant", kind: "error", text: err.message });
+          return;
+        }
+
+        updated = updateMeetingDetails(meetingDetails, text);
+      }
+
+      const missing = getMissingDetails(updated);
+
+      setMeetingDetails(updated);
+      setMissingQuestions(missing);
+
+      if (activeId) {
+        updateMessage(activeId, { details: updated });
+      }
+
+      if (missing.length > 0) {
+        pushMessage({
+          role: "assistant",
+          kind: "text",
+          text: "Qeyd etdim. Yenə də bunları bilməliyəm:",
+          list: missing,
+        });
+      } else {
+        pushMessage({
+          role: "assistant",
+          kind: "text",
+          text: "Əla! Məlumatlar tamamdır — yoxlayıb təsdiqləyin 👇",
+        });
+      }
+    } catch {
+      pushMessage({
+        role: "assistant",
+        kind: "error",
+        text: "Əlavə məlumatı emal etmək mümkün olmadı.",
+      });
+    } finally {
+      setIsWorking(false);
+    }
+  };
+
+  // Kartda əl ilə düzəliş (yalnız aktiv kart)
+  const handleFieldChange = (field, value) => {
+    if (!meetingDetails || !activeId) return;
+
+    const updated = {
+      ...meetingDetails,
+      [field]: field === "duration" ? Number(value) || null : value || null,
+    };
+
+    setMeetingDetails(updated);
+    setMissingQuestions(getMissingDetails(updated));
+    updateMessage(activeId, { details: updated });
+  };
+
+  // Görüşü ləğv etmək
+  const cancelMeeting = () => {
+    if (!activeId) return;
+
+    updateMessage(activeId, { status: "cancelled" });
+    pushMessage({
+      role: "assistant",
+      kind: "text",
+      text: "Görüş yaratmaq ləğv edildi.",
+    });
+    setMeetingDetails(null);
+    setActiveId(null);
+    setMissingQuestions([]);
+  };
+
+  // Yaradılmış görüşü chat-a əlavə etmək
+  const finishCreation = (event, meta, demo, details) => {
+    if (activeId) {
+      updateMessage(activeId, { status: "done" });
+    }
+
+    pushMessage({
+      role: "assistant",
+      kind: "result",
+      event,
+      meta: { ...meta, demo },
+      details,
+    });
+    setMeetingDetails(null);
+    setActiveId(null);
+    setMissingQuestions([]);
+  };
+
+  // Görüş yaratmaq (əvvəlcə backend, əlçatmazdırsa birbaşa rejim)
+  const confirmMeeting = async (demo = false) => {
+    if (isWorking || !meetingDetails || !activeId) return;
+
+    if (getMissingDetails(meetingDetails).length > 0) {
+      pushMessage({
+        role: "assistant",
+        kind: "error",
+        text: "Görüşün bütün məlumatlarını tamamla.",
+      });
+      return;
+    }
+
+    if (!demo && !accessToken) {
+      pushMessage({
+        role: "assistant",
+        kind: "error",
+        text: "Əvvəlcə Google hesabını qoşmalısan.",
+      });
+      return;
+    }
+
+    const details = meetingDetails;
+
+    setIsWorking(true);
+
+    try {
+      try {
+        const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+
+        const data = await createMeetingRemote(details, accessToken, idToken, {
+          demo,
+        });
+
+        finishCreation(
+          data.event,
+          {
+            meetingId: data.meetingId,
+            stored: data.stored,
+            storeWarning: data.storeWarning,
+          },
+          demo,
+          details
+        );
+        return;
+      } catch (err) {
+        if (!isBackendUnreachable(err)) {
+          pushMessage({ role: "assistant", kind: "error", text: err.message });
+          return;
+        }
+        // Backend əlçatmazdır — birbaşa rejimə keçirik.
+      }
+
+      if (demo) {
+        const event = buildDemoEvent(details);
+
+        let meetingId = null;
+        let stored = false;
+        let storeWarning = null;
+
+        try {
+          meetingId = await saveMeeting(details, event, { demo: true });
+          stored = true;
+        } catch (firestoreError) {
+          storeWarning = firestoreError.message;
+        }
+
+        finishCreation(event, { meetingId, stored, storeWarning }, true, details);
+        return;
+      }
+
+      const tokenResponse = await fetch(
+        "https://www.googleapis.com/oauth2/v3/tokeninfo",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/x-www-form-urlencoded",
+          },
+          body: new URLSearchParams({ access_token: accessToken }),
+        }
+      );
+
+      const tokenInfo = await tokenResponse.json();
+
+      if (!tokenResponse.ok) {
+        throw new Error("Google giriş müddəti bitib. Yenidən hesabına qoşul.");
+      }
+
+      const requiredScope =
+        "https://www.googleapis.com/auth/calendar.events";
+      const grantedScopes = tokenInfo.scope?.split(" ") || [];
+
+      if (!grantedScopes.includes(requiredScope)) {
+        throw new Error(
+          "Google Calendar üçün lazımi icazə yoxdur. Hesabdan çıxıb yenidən qoşul."
+        );
+      }
+
+      const event = buildCalendarEventBody(details);
+
+      const response = await fetch(
+        "https://www.googleapis.com/calendar/v3/calendars/primary/events?conferenceDataVersion=1",
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(event),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.error?.message ||
+            "Google Calendar-da görüş yaratmaq mümkün olmadı."
+        );
+      }
+
+      let meetingId = null;
+      let stored = false;
+      let storeWarning = null;
+
+      try {
+        meetingId = await saveMeeting(details, data);
+        stored = true;
+      } catch (firestoreError) {
+        storeWarning = firestoreError.message;
+      }
+
+      finishCreation(data, { meetingId, stored, storeWarning }, false, details);
+    } catch (err) {
+      pushMessage({ role: "assistant", kind: "error", text: err.message });
+    } finally {
+      setIsWorking(false);
+    }
+  };
+
+  // Görüş siyahısını chat-a gətirmək
+  const showMeetings = async () => {
+    setIsWorking(true);
+
+    try {
+      let data;
+
+      try {
+        const idToken = await auth.currentUser?.getIdToken();
+        ({ meetings: data } = await getMeetingsRemote(idToken));
+      } catch (backendError) {
+        if (
+          !isBackendUnreachable(backendError) &&
+          backendError.status !== 503
+        ) {
+          throw backendError;
+        }
+
+        data = await getMeetings();
+      }
+
+      pushMessage({ role: "assistant", kind: "meetings", meetings: data });
+    } catch (err) {
+      pushMessage({
+        role: "assistant",
+        kind: "error",
+        text: err.message || "Görüşləri yükləmək mümkün olmadı.",
+      });
+    } finally {
+      setIsWorking(false);
+    }
+  };
+
+  const answering = Boolean(meetingDetails && missingQuestions.length > 0);
+
+  return (
+    <div className="chat-container">
+      <div className="messages">
+        {messages.length === 0 ? (
+          <div className="chat-empty">
+            <h1>Görüşlər indi çox asan.</h1>
+            <p>
+              Yaratmaq istədiyiniz görüşü deyin, qalanını mən həll edim.
+            </p>
+          </div>
+        ) : (
+          messages.map((message) => (
+            <ChatMessage
+              key={message.id}
+              message={message}
+              accessToken={accessToken}
+              isWorking={isWorking}
+              onFieldChange={handleFieldChange}
+              onConfirm={confirmMeeting}
+              onCancel={cancelMeeting}
+            />
+          ))
+        )}
+
+        {isWorking && (
+          <div className="msg assistant typing">
+            <span></span>
+            <span></span>
+            <span></span>
+          </div>
+        )}
+
+        <div ref={bottomRef}></div>
+      </div>
+
+      <div className="composer-wrap">
+        <div className="composer">
+          <button
+            className={`mic-btn ${isListening ? "listening" : ""}`}
+            onClick={toggleListening}
+            disabled={isWorking}
+            title="Səslə yaz"
+          >
+            <FiMic />
+          </button>
+          <input
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") handleSend();
+            }}
+            placeholder={
+              answering ? "Cavabınızı yazın..." : "Mesajınızı yazın..."
+            }
+            disabled={isWorking}
+          />
+          <button
+            className="send-btn"
+            onClick={() => handleSend()}
+            disabled={isWorking || !input.trim()}
+            title="Göndər"
+          >
+            <FiSend />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ChatMessage({
+  message,
+  accessToken,
+  isWorking,
+  onFieldChange,
+  onConfirm,
+  onCancel,
+}) {
+  if (message.role === "user") {
+    return <div className="msg user">{message.text}</div>;
+  }
+
+  if (message.kind === "error") {
+    return <div className="msg error">{message.text}</div>;
+  }
+
+  if (message.kind === "text") {
+    return (
+      <div className="msg assistant">
+        <p>{message.text}</p>
+        {message.list && (
+          <ol className="questions-list">
+            {message.list.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ol>
+        )}
+      </div>
+    );
+  }
+
+  if (message.kind === "meeting") {
+    return (
+      <MeetingCard
+        details={message.details}
+        status={message.status}
+        accessToken={accessToken}
+        isWorking={isWorking}
+        onFieldChange={onFieldChange}
+        onConfirm={onConfirm}
+        onCancel={onCancel}
+      />
+    );
+  }
+
+  if (message.kind === "result") {
+    return (
+      <ResultCard
+        event={message.event}
+        meta={message.meta}
+        details={message.details}
+      />
+    );
+  }
+
+  if (message.kind === "meetings") {
+    return <MeetingsCard meetings={message.meetings} />;
+  }
+
+  return null;
+}
+
+function MeetingCard({
+  details,
+  status,
+  accessToken,
+  isWorking,
+  onFieldChange,
+  onConfirm,
+  onCancel,
+}) {
+  const missing = getMissingDetails(details);
+  const editable = status === "active";
+
+  return (
+    <div className="msg assistant">
+      <div className="card">
+        <div className="card-head">
+          <h3>Görüş kartı</h3>
+          {status === "done" && (
+            <span className="status-pill created">YARADILDI</span>
+          )}
+          {status === "cancelled" && (
+            <span className="status-pill demo">LƏĞV EDİLDİ</span>
+          )}
+        </div>
+
+        <div className="details-grid">
+          <label>
+            Başlıq
+            <input
+              type="text"
+              value={details.title || ""}
+              disabled={!editable}
+              onChange={(e) => onFieldChange("title", e.target.value)}
+            />
+          </label>
+
+          <label>
+            Tarix
+            <input
+              type="date"
+              value={details.date || ""}
+              disabled={!editable}
+              onChange={(e) => onFieldChange("date", e.target.value)}
+            />
+          </label>
+
+          <label>
+            Saat
+            <input
+              type="time"
+              value={details.time || ""}
+              disabled={!editable}
+              onChange={(e) => onFieldChange("time", e.target.value)}
+            />
+          </label>
+
+          <label>
+            Müddət (dəq)
+            <input
+              type="number"
+              min="1"
+              value={details.duration || ""}
+              disabled={!editable}
+              onChange={(e) => onFieldChange("duration", e.target.value)}
+            />
+          </label>
+
+          <label>
+            İştirakçı
+            <input
+              type="text"
+              value={details.participant || ""}
+              disabled={!editable}
+              onChange={(e) => onFieldChange("participant", e.target.value)}
+              placeholder="Tapılmadı"
+            />
+          </label>
+
+          <label>
+            E-poçt (dəvət üçün)
+            <input
+              type="email"
+              value={details.email || ""}
+              disabled={!editable}
+              onChange={(e) => onFieldChange("email", e.target.value)}
+              placeholder="Tapılmadı"
+            />
+          </label>
+
+          <label>
+            Platforma
+            <select
+              value={details.platform || ""}
+              disabled={!editable}
+              onChange={(e) => onFieldChange("platform", e.target.value)}
+            >
+              <option value="">Seçin...</option>
+              <option>Google Meet</option>
+              <option>Zoom</option>
+              <option>Microsoft Teams</option>
+            </select>
+          </label>
+
+          <label>
+            Fiziki ünvan
+            <input
+              type="text"
+              value={details.location || ""}
+              disabled={!editable}
+              onChange={(e) => onFieldChange("location", e.target.value)}
+              placeholder="Onlayndırsa boş saxlayın"
+            />
+          </label>
+        </div>
+
+        {editable && missing.length > 0 && (
+          <>
+            <p className="hint">Çatışmayan məlumatları aşağıdan cavablandırın:</p>
+            <ol className="questions-list">
+              {missing.map((question) => (
+                <li key={question}>{question}</li>
+              ))}
+            </ol>
+          </>
+        )}
+
+        {editable && missing.length === 0 && (
+          <>
+            <p className="hint">Görüşü yaratmaq istəyirsiniz?</p>
+            {!accessToken && (
+              <p className="hint">
+                Google bağlı deyil — real yaratmaq üçün yuxarıdan qoşulun və
+                ya demo simulyasiyanı yoxlayın.
+              </p>
+            )}
+            <div className="button-row">
+              <button
+                className="btn btn-primary"
+                onClick={() => onConfirm(false)}
+                disabled={isWorking}
+              >
+                {isWorking ? "Yaradılır..." : "Təsdiqlə"}
+              </button>
+              <button
+                className="btn btn-demo"
+                onClick={() => onConfirm(true)}
+                disabled={isWorking}
+              >
+                {isWorking ? "Simulyasiya..." : "Demo simulyasiya"}
+              </button>
+              <button
+                className="btn btn-ghost"
+                onClick={onCancel}
+                disabled={isWorking}
+              >
+                Ləğv et
+              </button>
+            </div>
+          </>
+        )}
+
+        {editable && missing.length > 0 && (
+          <div className="button-row">
+            <button
+              className="btn btn-ghost"
+              onClick={onCancel}
+              disabled={isWorking}
+            >
+              Ləğv et
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ResultCard({ event, meta, details }) {
+  return (
+    <div className="msg assistant">
+      <div className="card">
+        <h3>
+          {meta?.demo ? "Demo simulyasiya tamamlandı" : "Görüş yaradıldı ✓"}
+        </h3>
+
+        {meta?.demo && (
+          <p className="demo-badge">DEMO SİMULYASİYA — real tədbir yaradılmadı</p>
+        )}
+
+        <p>
+          <strong>{event.summary}</strong>
+        </p>
+
+        {details && (
+          <>
+            <p>
+              Tarix/saat: {details.date}, {details.time} ({details.duration}{" "}
+              dəq, Asia/Baku)
+            </p>
+            <p>
+              İştirakçı: {details.participant} ({details.email})
+            </p>
+            <p>Məkan: {details.location || details.platform}</p>
+          </>
+        )}
+
+        <p>
+          Tədbir ID-si: <span className="mono">{event.id}</span>
+        </p>
+
+        {event.hangoutLink ? (
+          <p>
+            Google Meet:{" "}
+            <a
+              href={event.hangoutLink}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Görüşə qoşul
+            </a>
+          </p>
+        ) : details?.location ? (
+          <p>Fiziki görüş — onlayn link yoxdur.</p>
+        ) : (
+          <p>Google Meet linki hələ yaradılır və ya mövcud deyil.</p>
+        )}
+
+        {event.htmlLink ? (
+          <p>
+            <a
+              href={event.htmlLink}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Google Calendar-da aç
+            </a>
+          </p>
+        ) : (
+          meta?.demo && <p>Təqvim linki: demo rejimdə yoxdur.</p>
+        )}
+
+        {meta?.stored && (
+          <p>
+            Status: Calendar ✓, Firestore ✓ (ID: {meta.meetingId})
+          </p>
+        )}
+
+        {!meta?.stored && meta?.storeWarning && (
+          <p>Status: Calendar ✓, Firestore ✗ — {meta.storeWarning}</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function MeetingsCard({ meetings }) {
+  const today = new Date();
+
+  const upcoming = (meetings || [])
+    .filter((meeting) => {
+      const meetingDate = new Date(`${meeting.date}T${meeting.time}:00+04:00`);
+
+      return meetingDate >= today;
+    })
+    .sort((a, b) => `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`));
+
+  const recent = [...(meetings || [])]
+    .sort((a, b) => {
+      const timeA = a.createdAt?.toMillis?.() ?? a.createdAt ?? 0;
+      const timeB = b.createdAt?.toMillis?.() ?? b.createdAt ?? 0;
+
+      return timeB - timeA;
+    })
+    .slice(0, 5);
+
+  if (!meetings || meetings.length === 0) {
+    return (
+      <div className="msg assistant">
+        <div className="card">
+          <h3>Görüşlərim</h3>
+          <p className="hint">Hələ görüş yoxdur.</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="msg assistant">
+      <div className="card">
+        <h3>Görüşlərim ({meetings.length})</h3>
+
+        <p className="hint">Yaxınlaşan görüşlər</p>
+        {upcoming.length === 0 ? (
+          <p className="hint">Yaxınlaşan görüş yoxdur.</p>
+        ) : (
+          <div className="meeting-list">
+            {upcoming.slice(0, 5).map((meeting) => (
+              <MeetingRow key={meeting.id} meeting={meeting} />
+            ))}
+          </div>
+        )}
+
+        <p className="hint">Son fəaliyyət</p>
+        <div className="meeting-list">
+          {recent.map((meeting) => (
+            <MeetingRow key={meeting.id} meeting={meeting} />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function MeetingRow({ meeting }) {
+  return (
+    <div className="meeting-item">
+      <strong>
+        {meeting.title || `${meeting.participant || "İştirakçı"} ilə görüş`}
+        {meeting.status && (
+          <span
+            className={`status-pill ${meeting.status === "demo" ? "demo" : "created"}`}
+          >
+            {meeting.status === "demo" ? "DEMO" : "YARADILDI"}
+          </span>
+        )}
+      </strong>
+      <span>
+        {meeting.date}, {meeting.time}
+        {meeting.duration ? ` (${meeting.duration} dəq)` : ""}
+      </span>
+      <span>
+        {meeting.participant}
+        {meeting.email ? ` (${meeting.email})` : ""}
+      </span>
+      <span>{meeting.location || meeting.platform || ""}</span>
+      {meeting.meetLink && (
+        <a href={meeting.meetLink} target="_blank" rel="noopener noreferrer">
+          Görüşə qoşul
+        </a>
+      )}
+    </div>
+  );
+}
+
+export default Chat;
+
