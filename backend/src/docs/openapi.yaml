@@ -1,0 +1,216 @@
+openapi: 3.0.3
+info:
+  title: VoiceMeet AI API
+  version: 1.0.0
+  description: |
+    Səsli əmri görüş məlumatına çevirir, Google Calendar-da görüş yaradır
+    və (opsional) Firestore-da saxlayır.
+
+    **Test üçün:** `POST /api/meetings` sorğusunda `"demo": true` göndərin,
+    Google tokeni tələb olunmur.
+servers:
+  - url: http://localhost:3001
+    description: Lokal
+tags:
+  - name: System
+  - name: Parser
+  - name: Meetings
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: Firebase ID token
+      description: Frontend-də Firebase Authentication (Sign Up / Login) ilə alınan ID token.
+  schemas:
+    Error:
+      type: object
+      properties:
+        error: { type: string, example: Əvvəlcə görüş məlumatını daxil et. }
+    MeetingDetails:
+      type: object
+      properties:
+        title: { type: string, nullable: true, example: Aysel ilə görüş }
+        date: { type: string, nullable: true, example: "2026-12-03", description: "YYYY-MM-DD (Asia/Baku)" }
+        time: { type: string, nullable: true, example: "10:30", description: "HH:MM (Asia/Baku)" }
+        duration: { type: integer, nullable: true, example: 45, description: Dəqiqə ilə }
+        participant: { type: string, nullable: true, example: Aysel }
+        email: { type: string, nullable: true, example: aysel@example.com }
+        platform:
+          type: string
+          nullable: true
+          enum: [Google Meet, Zoom, Microsoft Teams]
+        location:
+          type: string
+          nullable: true
+          description: Fiziki ünvan. Varsa Meet linki yaradılmır.
+    ParseResult:
+      type: object
+      properties:
+        details: { $ref: "#/components/schemas/MeetingDetails" }
+        missing:
+          type: array
+          items: { type: string }
+          example: ["İştirakçının e-poçt ünvanı nədir? (dəvət üçün)"]
+    CalendarEvent:
+      type: object
+      properties:
+        id: { type: string, example: demo-mx0v2hk1-vzij }
+        summary: { type: string }
+        htmlLink: { type: string, nullable: true }
+        hangoutLink: { type: string, nullable: true }
+        demo: { type: boolean, description: Demo simulyasiyası olduqda true }
+paths:
+  /health:
+    get:
+      tags: [System]
+      summary: Status və Firestore hazırlığı
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example: { status: ok, firestore: { ready: false } }
+  /api/meetings/parse:
+    post:
+      tags: [Parser]
+      summary: Səsli mətni görüş məlumatına çevir
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: { type: string }
+            example:
+              text: 3 dekabr saat 10:30-da Aysellə 45 dəqiqəlik Google Meet görüşü yarat
+      responses:
+        "200":
+          description: Çıxarılan məlumat və çatışmayanlar
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ParseResult" }
+        "400":
+          description: Boş mətn
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/meetings/parse/update:
+    post:
+      tags: [Parser]
+      summary: Çatışmayan məlumatı istifadəçi cavabı ilə tamamla
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [details, answer]
+              properties:
+                details: { $ref: "#/components/schemas/MeetingDetails" }
+                answer: { type: string }
+            example:
+              details:
+                title: Aysel ilə görüş
+                date: "2026-12-03"
+                time: "10:30"
+                duration: 45
+                participant: Aysel
+                email: null
+                platform: Google Meet
+                location: null
+              answer: aysel@example.com
+      responses:
+        "200":
+          description: Yenilənmiş məlumat
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ParseResult" }
+        "400":
+          description: Cavab emal oluna bilmədi
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/meetings:
+    post:
+      tags: [Meetings]
+      summary: Görüş yarat (Google Calendar və ya demo)
+      description: |
+        `demo: true` olarsa heç bir real sorğu getmir və `demo: true` bayraqlı
+        simulyasiya tədbiri qaytarılır. Əks halda `calendarAccessToken` tələb olunur.
+        `Authorization` başlığı varsa və Firestore qoşuludursa görüş saxlanılır.
+      security:
+        - {}
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [details]
+              properties:
+                details: { $ref: "#/components/schemas/MeetingDetails" }
+                calendarAccessToken: { type: string, description: Google OAuth access token (demo=false üçün) }
+                demo: { type: boolean, default: false }
+            example:
+              details:
+                title: Aysel ilə görüş
+                date: "2026-12-03"
+                time: "10:30"
+                duration: 45
+                participant: Aysel
+                email: aysel@example.com
+                platform: Google Meet
+                location: null
+              demo: true
+      responses:
+        "201":
+          description: Görüş yaradıldı
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  event: { $ref: "#/components/schemas/CalendarEvent" }
+                  meetingId: { type: string, nullable: true }
+                  stored: { type: boolean }
+                  storeWarning: { type: string, nullable: true }
+        "400":
+          description: Məlumat çatışmır və ya yanlışdır
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401":
+          description: demo=false və Google tokeni yoxdur
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+    get:
+      tags: [Meetings]
+      summary: İstifadəçinin görüşləri
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Görüşlər siyahısı
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  meetings:
+                    type: array
+                    items: { type: object }
+        "401":
+          description: Firebase ID token yoxdur və ya yanlışdır
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: Firestore konfiqurasiya olunmayıb
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }

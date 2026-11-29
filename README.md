@@ -45,10 +45,14 @@ və frontend siyahını birbaşa Firestore-dan oxuyur.
 npm run install:all
 npm install
 
-# 2a. Hər ikisini bir yerdə
+# 2. Konfiqurasiya faylları (dəyərləri doldur, bax: "Konfiqurasiya")
+cp frontend/.env.example frontend/.env
+cp backend/.env.example backend/.env      # Windows-da: copy ...
+
+# 3a. Hər ikisini bir yerdə
 npm run dev:all
 
-# 2b. və ya ayrı terminallarda
+# 3b. və ya ayrı terminallarda
 npm run dev:frontend   # http://localhost:5173
 npm run dev:backend    # http://localhost:3001
 ```
@@ -74,4 +78,28 @@ Backend-də Firestore yaddaşını aktivləşdirmək üçün ya
 | `npm run preview`  | build-i lokalda önizləmə         |
 | `npm run start:backend` | backend production rejimdə  |
 
-API sənədi üçün bax: [backend/README.md](backend/README.md)
+## API sənədi (Swagger)
+
+Backend işləyəndə interaktiv sənəd: **http://localhost:3001/api-docs**
+(OpenAPI JSON: `/api-docs.json`, mənbə: `backend/src/docs/openapi.yaml`).
+`POST /api/meetings` sorğusunu `"demo": true` ilə Google tokeni olmadan sınaya bilərsən.
+Qısa cədvəl: [backend/README.md](backend/README.md)
+
+## Design System
+
+Rənglər, tipoqrafiya, komponentlər və responsive qaydaları: [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md)
+
+
+
+## Autentifikasiya
+
+Sign Up / Login **Firebase Authentication** ilə frontend-də həyata keçirilir
+(`/login`, `/register`). Ayrıca backend Sign Up/Login endpoint-i yoxdur:
+backend Firebase ID tokenini `Authorization: Bearer <token>` başlığı ilə qəbul edib yoxlayır
+(`GET /api/meetings` üçün məcburi, `POST /api/meetings` üçün opsional).
+
+## Testlər
+
+```bash
+npm --prefix backend test   # parser və calendar məntiqi, saat qurşağından asılı deyil
+```

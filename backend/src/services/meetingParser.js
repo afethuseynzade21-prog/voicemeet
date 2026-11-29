@@ -94,12 +94,31 @@ function parseSpokenTime(text) {
   return null;
 }
 
-function parseDate(text, now = new Date()) {
-  if (text.includes("sabah")) {
-    const date = new Date(now);
-    date.setDate(date.getDate() + 1);
+// Asia/Baku-nun bugünkü tarixini UTC gecəyarısı kimi qaytarır.
+// Server hansı saat qurşağında olursa olsun nəticə eyni qalır.
+function bakuToday(now = new Date()) {
+  const [y, m, d] = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Baku",
+  })
+    .format(now)
+    .split("-")
+    .map(Number);
 
-    return date.toISOString().slice(0, 10);
+  return new Date(Date.UTC(y, m - 1, d));
+}
+
+function toIsoDate(date) {
+  return date.toISOString().slice(0, 10);
+}
+
+function parseDate(text, now = new Date()) {
+  const today = bakuToday(now);
+
+  if (text.includes("sabah")) {
+    const tomorrow = new Date(today);
+    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+
+    return toIsoDate(tomorrow);
   }
 
   const dateMatch = text.match(
@@ -111,21 +130,17 @@ function parseDate(text, now = new Date()) {
   const day = Number(dateMatch[1]);
   const month = months[dateMatch[2]];
 
-  const date = new Date(now.getFullYear(), month, day);
+  const date = new Date(Date.UTC(today.getUTCFullYear(), month, day));
 
-  if (date.getMonth() !== month || date.getDate() !== day) {
+  if (date.getUTCMonth() !== month || date.getUTCDate() !== day) {
     return null;
   }
 
-  if (date < new Date(now.getFullYear(), now.getMonth(), now.getDate())) {
-    date.setFullYear(date.getFullYear() + 1);
+  if (date < today) {
+    date.setUTCFullYear(date.getUTCFullYear() + 1);
   }
 
-  return [
-    date.getFullYear(),
-    String(date.getMonth() + 1).padStart(2, "0"),
-    String(date.getDate()).padStart(2, "0"),
-  ].join("-");
+  return toIsoDate(date);
 }
 
 function parseDuration(text) {
@@ -245,7 +260,7 @@ function guessName(normalized) {
   return words.map(capitalize).join(" ");
 }
 
-export function parseMeetingRequest(text) {
+export function parseMeetingRequest(text, now = new Date()) {
   const normalized = String(text || "").toLowerCase();
 
   const participant = parseParticipant(normalized);
@@ -256,7 +271,7 @@ export function parseMeetingRequest(text) {
 
   return {
     title: parseTitle(normalized, participant),
-    date: parseDate(normalized),
+    date: parseDate(normalized, now),
     time: parseSpokenTime(normalized),
     duration: parseDuration(normalized),
     participant,
@@ -299,13 +314,13 @@ export function getMissingDetails(details) {
 }
 
 // Cavabdan bütün əskik sahələri doldurmağa çalışır.
-export function updateMeetingDetails(details, answer) {
+export function updateMeetingDetails(details, answer, now = new Date()) {
   const raw = String(answer || "").trim();
   const normalized = raw.toLowerCase();
 
   const updatedDetails = { ...details };
 
-  const foundDate = parseDate(normalized);
+  const foundDate = parseDate(normalized, now);
   const foundTime = parseSpokenTime(normalized);
   const foundDuration = parseDuration(normalized);
   const foundEmail = parseEmail(normalized);
